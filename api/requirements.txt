@@ -1,0 +1,16 @@
+# Versão do scikit-learn idêntica à usada no notebook para gerar o .pkl
+scikit-learn==1.7.2
+numpy==2.4.6
+pandas==3.1.2
+scipy==1.17.1
+joblib==1.6.0
+threadpoolctl==3.8.0
+
+Flask==3.1.3
+flask-openapi3[swagger]==4.3.2
+flask-openapi3-swagger==5.31.0
+flask-cors==6.0.5
+pydantic==2.14.4
+SQLAlchemy==2.1.10
+
+pytest==9.2.0

@@ -1,0 +1,25 @@
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Dados gerados em tempo de execução
+api/database/
+api/log/
+*.sqlite3
+
+# Artefatos gerados ao executar o notebook localmente
+notebook/artefatos/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Sistema operacional / IDEs
+.DS_Store
+.idea/
+.vscode/

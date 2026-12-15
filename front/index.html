@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Triagem de Risco na Saúde Materna</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="cabecalho">
+    <h1>Triagem de Risco na Saúde Materna</h1>
+    <p>
+      Apoio à classificação do risco gestacional em <strong>Baixo</strong>, <strong>Médio</strong>
+      ou <strong>Alto Risco</strong> a partir de 6 sinais vitais, usando um modelo de Machine Learning.
+      <a href="/docs" target="_blank" rel="noopener">Documentação da API (Swagger)</a>
+    </p>
+  </header>
+
+  <main class="conteudo">
+    <section class="cartao">
+      <h2>Nova triagem</h2>
+
+      <div class="exemplos" aria-label="Preenchimento rápido com exemplos">
+        <span>Preenchimento rápido:</span>
+        <button type="button" class="botao-exemplo baixo" data-exemplo="baixo">Exemplo: Baixo Risco</button>
+        <button type="button" class="botao-exemplo medio" data-exemplo="medio">Exemplo: Médio Risco</button>
+        <button type="button" class="botao-exemplo alto" data-exemplo="alto">Exemplo: Alto Risco</button>
+      </div>
+
+      <form id="form-triagem" novalidate>
+        <div class="grade">
+          <label>Identificador pseudonimizado
+            <input type="text" id="identificador" name="identificador" placeholder="GEST-001"
+                   minlength="2" maxlength="50" pattern="[A-Za-z0-9_\-]+" required>
+            <small>Não informe nome ou CPF (LGPD).</small>
+          </label>
+          <label>Idade (anos)
+            <input type="number" id="idade" name="idade" min="10" max="70" step="1" required>
+          </label>
+          <label>Pressão sistólica (mmHg)
+            <input type="number" id="pressao_sistolica" name="pressao_sistolica" min="60" max="220" step="1" required>
+          </label>
+          <label>Pressão diastólica (mmHg)
+            <input type="number" id="pressao_diastolica" name="pressao_diastolica" min="40" max="140" step="1" required>
+          </label>
+          <label>Glicemia (mg/dL)
+            <input type="number" id="glicemia_mgdl" name="glicemia_mgdl" min="50" max="500" step="0.1" required>
+            <small>Convertido automaticamente para mmol/L no back-end.</small>
+          </label>
+          <label>Temperatura (°C)
+            <input type="number" id="temperatura_c" name="temperatura_c" min="34" max="42" step="0.1" required>
+            <small>Convertido automaticamente para °F no back-end.</small>
+          </label>
+          <label>Frequência cardíaca (bpm)
+            <input type="number" id="freq_cardiaca" name="freq_cardiaca" min="40" max="200" step="1" required>
+          </label>
+        </div>
+        <button type="submit" class="botao-principal">Realizar Triagem</button>
+      </form>
+
+      <p id="mensagem-erro" class="mensagem-erro" role="alert" hidden></p>
+    </section>
+
+    <section id="resultado" class="cartao resultado" aria-live="polite" hidden>
+      <h2>Resultado da triagem</h2>
+      <p class="resultado-risco" id="resultado-risco"></p>
+      <dl class="resultado-detalhes">
+        <div><dt>Identificador</dt><dd id="resultado-identificador"></dd></div>
+        <div><dt>Confiança do modelo</dt><dd id="resultado-confianca"></dd></div>
+        <div><dt>Glicemia enviada ao modelo</dt><dd id="resultado-glicemia"></dd></div>
+        <div><dt>Temperatura enviada ao modelo</dt><dd id="resultado-temperatura"></dd></div>
+      </dl>
+    </section>
+
+    <section class="cartao">
+      <h2>Histórico de triagens</h2>
+      <div class="tabela-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Identificador</th>
+              <th>Idade</th>
+              <th>PA (mmHg)</th>
+              <th>Glicemia (mg/dL)</th>
+              <th>Temp. (°C)</th>
+              <th>FC (bpm)</th>
+              <th>Risco</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tabela-triagens"></tbody>
+        </table>
+        <p id="historico-vazio" class="historico-vazio">Nenhuma triagem registrada.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    Ferramenta educacional de apoio à triagem — não substitui avaliação médica profissional.
+    Dados armazenados apenas com identificador pseudonimizado.
+  </footer>
+
+  <script src="scripts.js"></script>
+</body>
+</html>
