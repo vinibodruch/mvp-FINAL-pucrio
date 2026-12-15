@@ -1,0 +1,14 @@
+services:
+  triagem:
+    build:
+      context: .
+    image: triagem-saude-materna:latest
+    container_name: triagem-saude-materna
+    ports:
+      - "127.0.0.1:${PORTA:-5000}:5000"
+    volumes:
+      - triagem-dados:/app/api/database
+    restart: unless-stopped
+
+volumes:
+  triagem-dados:

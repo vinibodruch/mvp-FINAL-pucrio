@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1
+#
+# Imagem da aplicação de Triagem de Risco na Saúde Materna.
+# Build multi-stage:
+#   1. dependencias -> instala as bibliotecas em um ambiente virtual isolado
+#   2. testes       -> roda o PyTest (Quality Gate do modelo + API); se falhar, o build falha
+#   3. runtime      -> imagem final enxuta, usuário não-root, servida com Gunicorn
+
+ARG PYTHON_VERSION=3.11
+
+# ---------------------------------------------------------------- dependencias
+FROM python:${PYTHON_VERSION}-slim AS dependencias
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY api/requirements.txt /tmp/requirements.txt
+RUN pip install -r /tmp/requirements.txt gunicorn==27.0.1
+
+# ---------------------------------------------------------------------- testes
+FROM dependencias AS testes
+
+WORKDIR /app
+COPY api/ api/
+COPY front/ front/
+
+WORKDIR /app/api
+RUN python -m pytest -v -p no:cacheprovider && touch /tmp/testes-aprovados
+
+# --------------------------------------------------------------------- runtime
+FROM python:${PYTHON_VERSION}-slim AS runtime
+
+LABEL org.opencontainers.image.title="triagem-saude-materna" \
+      org.opencontainers.image.description="MVP PUC-Rio: triagem de risco gestacional com Flask + Scikit-Learn" \
+      org.opencontainers.image.source="https://github.com/vinibodruch/mvp-FINAL-pucrio"
+
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN useradd --create-home --uid 1000 triagem
+
+COPY --from=dependencias /opt/venv /opt/venv
+# Garante que a imagem final só é gerada se a etapa de testes passou.
+COPY --from=testes /tmp/testes-aprovados /tmp/testes-aprovados
+
+WORKDIR /app
+COPY --chown=triagem:triagem api/ api/
+COPY --chown=triagem:triagem front/ front/
+RUN rm -f api/test_*.py \
+    && mkdir -p api/database api/log \
+    && chown -R triagem:triagem api/database api/log
+
+USER triagem
+WORKDIR /app/api
+
+EXPOSE 5000
+VOLUME ["/app/api/database"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/triagens', timeout=4)"
+
+# 1 worker + threads: o pipeline é carregado uma única vez e o SQLite não sofre
+# com escrita concorrente entre processos.
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", \
+     "--access-logfile", "-", "app:app"]

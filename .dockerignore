@@ -1,0 +1,17 @@
+# Mantém o contexto de build pequeno e sem dados locais
+.git/
+.gitignore
+.venv/
+venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+api/database/
+api/log/
+notebook/
+docs/
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+.DS_Store

@@ -22,8 +22,8 @@ O projeto classifica o **risco gestacional** (Baixo, Médio ou Alto) a partir de
 - [2. Estrutura do repositório](#2-estrutura-do-repositório)
 - [3. Notebook de Machine Learning (Google Colab)](#3-notebook-de-machine-learning-google-colab)
 - [4. Pré-requisitos](#4-pré-requisitos)
-- [5. Instalação](#5-instalação)
-- [6. Executando a aplicação](#6-executando-a-aplicação)
+- [5. Executando com Docker (recomendado)](#5-executando-com-docker-recomendado)
+- [6. Executando localmente (sem Docker)](#6-executando-localmente-sem-docker)
 - [7. Executando os testes (PyTest)](#7-executando-os-testes-pytest)
 - [8. API — rotas](#8-api--rotas)
 - [9. Reflexão sobre desenvolvimento de software seguro](#9-reflexão-sobre-desenvolvimento-de-software-seguro)
@@ -55,6 +55,9 @@ O projeto classifica o **risco gestacional** (Baixo, Médio ou Alto) a partir de
 ```text
 mvp-FINAL-pucrio/
 ├── README.md
+├── Dockerfile                             # Build multi-stage (dependências → testes → runtime)
+├── docker-compose.yml                     # Sobe a aplicação com volume para o SQLite
+├── .dockerignore
 ├── .gitignore
 ├── docs/img/                              # Capturas de tela usadas neste README
 ├── notebook/
@@ -125,25 +128,87 @@ O notebook não depende da aplicação full stack. Ele baixa o dataset pela URL 
 
 ## 4. Pré-requisitos
 
-- **Python 3.11 ou superior** (verifique com `python3 --version`)
-- `pip` e `venv` (já vêm com o Python)
-- Git
-- Navegador moderno (Chrome, Firefox, Edge ou Safari)
+Há duas formas de executar. Escolha uma.
 
-Não é preciso Docker, Node.js nem banco de dados externo. O SQLite é criado automaticamente.
+| Forma | O que precisa |
+|---|---|
+| **Docker (recomendado)** | Git e [Docker](https://docs.docker.com/get-docker/) com Docker Compose (Docker Desktop no macOS/Windows) |
+| **Local, sem Docker** | Git e **Python 3.11 ou superior** (verifique com `python3 --version`) |
 
----
+Nas duas, use um navegador moderno. Não é preciso Node.js nem banco de dados externo: o SQLite é criado automaticamente.
 
-## 5. Instalação
-
-### 5.1 Clonar o repositório
+Primeiro, clone o repositório:
 
 ```bash
 git clone https://github.com/vinibodruch/mvp-FINAL-pucrio.git
 cd mvp-FINAL-pucrio
 ```
 
-### 5.2 Criar e ativar o ambiente virtual
+---
+
+## 5. Executando com Docker (recomendado)
+
+A imagem é compilada em três estágios (`Dockerfile`):
+
+1. **dependencias:** instala as bibliotecas fixadas em `api/requirements.txt` e o Gunicorn em um ambiente virtual.
+2. **testes:** roda **todo o PyTest** (Quality Gate do modelo + API) **durante o build**. Se algum teste falhar, por exemplo porque um `.pkl` novo ficou abaixo dos thresholds, **a imagem não é gerada**.
+3. **runtime:** imagem final sem os arquivos de teste, rodando com **usuário não-root**, servida pelo **Gunicorn** e com *healthcheck*.
+
+### 5.1 Com Docker Compose
+
+Na raiz do repositório:
+
+```bash
+docker compose up --build -d
+```
+
+Isso compila a imagem, roda os testes no build e sobe o container em segundo plano. Depois, abra:
+
+| Endereço | Conteúdo |
+|---|---|
+| http://127.0.0.1:5000 | Interface de triagem |
+| http://127.0.0.1:5000/docs | Swagger (OpenAPI) |
+
+Comandos úteis:
+
+```bash
+docker compose ps         # status do container (aparece "healthy" quando está pronto)
+docker compose logs -f    # acompanhar os logs (Ctrl + C para sair)
+docker compose down       # parar e remover o container (o histórico é mantido)
+docker compose down -v    # parar e apagar também o histórico (volume do SQLite)
+```
+
+- **Persistência:** o SQLite fica no volume `triagem-dados`, então o histórico continua lá depois de `down` e `up`.
+- **Outra porta:** se a 5000 estiver ocupada, rode `PORTA=8080 docker compose up --build -d` e acesse http://127.0.0.1:8080. No Windows PowerShell: `$env:PORTA=8080; docker compose up --build -d`.
+- **Segurança:** a porta é publicada apenas em `127.0.0.1`, então a aplicação não fica exposta na rede local.
+
+### 5.2 Com Docker puro (sem Compose)
+
+```bash
+# Compilar a imagem (o PyTest roda durante o build)
+docker build -t triagem-saude-materna .
+
+# Executar
+docker run -d --name triagem-saude-materna \
+  -p 127.0.0.1:5000:5000 \
+  -v triagem-dados:/app/api/database \
+  triagem-saude-materna
+
+# Parar e remover
+docker stop triagem-saude-materna && docker rm triagem-saude-materna
+```
+
+Para ver no terminal o PyTest rodando dentro do build:
+
+```bash
+docker build --no-cache --progress=plain --target testes -t triagem-testes .
+```
+
+---
+
+## 6. Executando localmente (sem Docker)
+
+### 6.1 Criar e ativar o ambiente virtual
 
 **macOS / Linux:**
 
@@ -168,7 +233,7 @@ python -m venv .venv
 
 Com o ambiente ativo, o prompt mostra `(.venv)`.
 
-### 5.3 Instalar as dependências
+### 6.2 Instalar as dependências
 
 ```bash
 pip install --upgrade pip
@@ -177,9 +242,9 @@ pip install -r api/requirements.txt
 
 > O `requirements.txt` fixa `scikit-learn==1.7.2`, a mesma versão que gerou o `.pkl`. Isso evita o `InconsistentVersionWarning` e problemas de compatibilidade ao carregar o modelo.
 
----
+### 6.3 Subir a aplicação
 
-## 6. Executando a aplicação
+Com o ambiente virtual ativo:
 
 ```bash
 cd api
@@ -217,7 +282,7 @@ Para encerrar o servidor, pressione `Ctrl + C` no terminal.
 
 ## 7. Executando os testes (PyTest)
 
-Com o ambiente virtual ativo:
+Os testes já rodam automaticamente no build do Docker (Seção 5). Para executá-los localmente, com o ambiente virtual ativo:
 
 ```bash
 cd api
@@ -331,6 +396,7 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 - **HTTPS/TLS** obrigatório em produção, com terminação em proxy reverso. O MVP só escuta em `127.0.0.1` e roda com `debug=False`.
 - **CORS:** liberado em desenvolvimento local. Em produção, deve aceitar apenas o domínio oficial do front-end.
 - **Autenticação e autorização** (OAuth2/JWT com RBAC para profissionais de saúde) e ***rate limiting***, contra abuso e ataques de extração do modelo.
+- **Container [Implementado no MVP]:** a imagem Docker roda com usuário não-root, não leva os arquivos de teste, publica a porta apenas em `127.0.0.1` e só é gerada se o PyTest passar no build (Quality Gate no próprio pipeline de build).
 - **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt`. Em produção, somar verificação contínua com `pip-audit` ou Dependabot.
 
 ### 9.5 Segurança de ML e ética clínica
@@ -346,6 +412,9 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 | Problema | Solução |
 |---|---|
 | **macOS: porta 5000 ocupada** ou `403 Forbidden` ao abrir `localhost:5000` | O **AirPlay Receiver** do macOS usa a porta 5000. Acesse **http://127.0.0.1:5000** em vez de `localhost`, ou desative em *Ajustes do Sistema → Geral → AirDrop e Handoff → Receptor AirPlay*. |
+| Docker: `ports are not available ... address already in use` | Outro processo está usando a porta. Rode com outra porta: `PORTA=8080 docker compose up --build -d`. |
+| Docker: o build falha na etapa `testes` | O PyTest reprovou, por exemplo porque o modelo ficou abaixo dos thresholds ou o hash diverge. Veja os detalhes com `docker build --progress=plain .`. |
+| Docker: `Cannot connect to the Docker daemon` | O Docker Desktop (ou o serviço do Docker) não está em execução. Inicie-o e tente de novo. |
 | `ModuleNotFoundError` | Confira se o ambiente virtual está ativo (`(.venv)` no prompt) e reinstale: `pip install -r api/requirements.txt`. |
 | `InconsistentVersionWarning` ao carregar o modelo | A versão do scikit-learn instalada não é a fixada. Rode `pip install scikit-learn==1.7.2`. |
 | `IntegridadeModeloError: Hash SHA-256 ... não confere` | O `.pkl` foi alterado. Restaure com `git checkout api/MachineLearning/pipelines/`. |
