@@ -166,8 +166,8 @@ Isso compila a imagem, roda os testes no build e sobe o container em segundo pla
 
 | Endereço | Conteúdo |
 |---|---|
-| http://127.0.0.1:5000 | Interface de triagem |
-| http://127.0.0.1:5000/docs | Swagger (OpenAPI) |
+| http://localhost:8080 | Interface de triagem |
+| http://localhost:8080/docs | Swagger (OpenAPI) |
 
 Comandos úteis:
 
@@ -179,7 +179,7 @@ docker compose down -v    # parar e apagar também o histórico (volume do SQLit
 ```
 
 - **Persistência:** o SQLite fica no volume `triagem-dados`, então o histórico continua lá depois de `down` e `up`.
-- **Outra porta:** se a 5000 estiver ocupada, rode `PORTA=8080 docker compose up --build -d` e acesse http://127.0.0.1:8080. No Windows PowerShell: `$env:PORTA=8080; docker compose up --build -d`.
+- **Porta:** o Compose publica na **8080** por padrão, para não conflitar com o AirPlay Receiver do macOS, que ocupa a 5000. Dentro do container a aplicação continua na 5000. Para usar outra porta, rode `PORTA=9090 docker compose up --build -d` e acesse http://localhost:9090. No Windows PowerShell: `$env:PORTA=9090; docker compose up --build -d`.
 - **Segurança:** a porta é publicada apenas em `127.0.0.1`, então a aplicação não fica exposta na rede local. O Compose também sobe o container com sistema de arquivos **somente leitura** (só o banco, os logs e `/tmp` são graváveis), **sem nenhuma capability** do kernel (`cap_drop: ALL`) e com `no-new-privileges`.
 
 ### 5.2 Com Docker puro (sem Compose)
@@ -430,7 +430,7 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 | Problema | Solução |
 |---|---|
 | **macOS: porta 5000 ocupada** ou `403 Forbidden` ao abrir `localhost:5000` | O **AirPlay Receiver** do macOS usa a porta 5000. Acesse **http://127.0.0.1:5000** em vez de `localhost`, ou desative em *Ajustes do Sistema → Geral → AirDrop e Handoff → Receptor AirPlay*. |
-| Docker: `ports are not available ... address already in use` | Outro processo está usando a porta. Rode com outra porta: `PORTA=8080 docker compose up --build -d`. |
+| Docker: `ports are not available ... address already in use` | Outro processo está usando a porta. Rode com outra porta: `PORTA=9090 docker compose up --build -d`. |
 | Docker: o build falha na etapa `testes` | O PyTest reprovou, por exemplo porque o modelo ficou abaixo dos thresholds ou o hash diverge. Veja os detalhes com `docker build --progress=plain .`. |
 | Docker: `Cannot connect to the Docker daemon` | O Docker Desktop (ou o serviço do Docker) não está em execução. Inicie-o e tente de novo. |
 | `ModuleNotFoundError` | Confira se o ambiente virtual está ativo (`(.venv)` no prompt) e reinstale: `pip install -r api/requirements.txt`. |
