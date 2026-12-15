@@ -8,6 +8,16 @@ services:
       - "127.0.0.1:${PORTA:-5000}:5000"
     volumes:
       - triagem-dados:/app/api/database
+    # Hardening: sistema de arquivos somente leitura (exceto banco, logs e /tmp),
+    # sem capabilities do kernel e sem escalonamento de privilégios.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/api/log:uid=1000,gid=1000,mode=0755
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:

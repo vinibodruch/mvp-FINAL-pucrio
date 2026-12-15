@@ -152,7 +152,7 @@ A imagem é compilada em três estágios (`Dockerfile`):
 
 1. **dependencias:** instala as bibliotecas fixadas em `api/requirements.txt` e o Gunicorn em um ambiente virtual.
 2. **testes:** roda **todo o PyTest** (Quality Gate do modelo + API) **durante o build**. Se algum teste falhar, por exemplo porque um `.pkl` novo ficou abaixo dos thresholds, **a imagem não é gerada**.
-3. **runtime:** imagem final sem os arquivos de teste, rodando com **usuário não-root**, servida pelo **Gunicorn** e com *healthcheck*.
+3. **runtime:** imagem final sem os arquivos de teste, rodando com **usuário não-root**, servida pelo **Gunicorn** e com *healthcheck*. Os pacotes do sistema são atualizados no build, e as ferramentas de instalação (`pip`, `setuptools`, `wheel`) são removidas.
 
 ### 5.1 Com Docker Compose
 
@@ -180,7 +180,7 @@ docker compose down -v    # parar e apagar também o histórico (volume do SQLit
 
 - **Persistência:** o SQLite fica no volume `triagem-dados`, então o histórico continua lá depois de `down` e `up`.
 - **Outra porta:** se a 5000 estiver ocupada, rode `PORTA=8080 docker compose up --build -d` e acesse http://127.0.0.1:8080. No Windows PowerShell: `$env:PORTA=8080; docker compose up --build -d`.
-- **Segurança:** a porta é publicada apenas em `127.0.0.1`, então a aplicação não fica exposta na rede local.
+- **Segurança:** a porta é publicada apenas em `127.0.0.1`, então a aplicação não fica exposta na rede local. O Compose também sobe o container com sistema de arquivos **somente leitura** (só o banco, os logs e `/tmp` são graváveis), **sem nenhuma capability** do kernel (`cap_drop: ALL`) e com `no-new-privileges`.
 
 ### 5.2 Com Docker puro (sem Compose)
 
@@ -188,10 +188,12 @@ docker compose down -v    # parar e apagar também o histórico (volume do SQLit
 # Compilar a imagem (o PyTest roda durante o build)
 docker build -t triagem-saude-materna .
 
-# Executar
+# Executar (com as mesmas restrições de segurança do Compose)
 docker run -d --name triagem-saude-materna \
   -p 127.0.0.1:5000:5000 \
   -v triagem-dados:/app/api/database \
+  --read-only --tmpfs /tmp --tmpfs /app/api/log:uid=1000,gid=1000,mode=0755 \
+  --cap-drop ALL --security-opt no-new-privileges:true \
   triagem-saude-materna
 
 # Parar e remover
@@ -203,6 +205,19 @@ Para ver no terminal o PyTest rodando dentro do build:
 ```bash
 docker build --no-cache --progress=plain --target testes -t triagem-testes .
 ```
+
+### 5.3 Arquiteturas (Intel/AMD e ARM/Apple Silicon)
+
+A imagem funciona em **`linux/amd64`** (Intel/AMD) e **`linux/arm64`** (Apple Silicon, ARM), e foi testada nas duas: build com PyTest aprovado e predição correta. Os comandos das Seções 5.1 e 5.2 já compilam para a arquitetura da máquina, sem nenhuma alteração.
+
+Para gerar a imagem de **outra** arquitetura, por exemplo uma imagem Intel a partir de um Mac com Apple Silicon:
+
+```bash
+docker buildx build --platform linux/amd64 --load -t triagem-saude-materna:amd64 .
+docker run -d --platform linux/amd64 -p 127.0.0.1:5000:5000 triagem-saude-materna:amd64
+```
+
+> A arquitetura estrangeira roda por emulação (QEMU), então o build e a inicialização ficam mais lentos. O `.pkl` é o mesmo nas duas arquiteturas, sem retreinar.
 
 ---
 
@@ -396,7 +411,10 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 - **HTTPS/TLS** obrigatório em produção, com terminação em proxy reverso. O MVP só escuta em `127.0.0.1` e roda com `debug=False`.
 - **CORS:** liberado em desenvolvimento local. Em produção, deve aceitar apenas o domínio oficial do front-end.
 - **Autenticação e autorização** (OAuth2/JWT com RBAC para profissionais de saúde) e ***rate limiting***, contra abuso e ataques de extração do modelo.
-- **Container [Implementado no MVP]:** a imagem Docker roda com usuário não-root, não leva os arquivos de teste, publica a porta apenas em `127.0.0.1` e só é gerada se o PyTest passar no build (Quality Gate no próprio pipeline de build).
+- **Container [Implementado no MVP]:**
+  - A imagem roda com usuário não-root, não leva os arquivos de teste e só é gerada se o PyTest passar no build (Quality Gate no próprio pipeline de build).
+  - Os pacotes do Debian são atualizados no build, e `pip`, `setuptools` e `wheel` são removidos da imagem final. O scan do Docker Scout fica **sem vulnerabilidades críticas e sem vulnerabilidades altas corrigíveis**. A única alta restante, no `perl` da imagem base, ainda não tem correção publicada pelo Debian, e a aplicação não usa Perl.
+  - Em execução: sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges`, porta publicada só em `127.0.0.1` e socket de controle do Gunicorn desativado.
 - **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt`. Em produção, somar verificação contínua com `pip-audit` ou Dependabot.
 
 ### 9.5 Segurança de ML e ética clínica

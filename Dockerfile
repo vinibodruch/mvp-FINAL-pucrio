@@ -5,6 +5,9 @@
 #   1. dependencias -> instala as bibliotecas em um ambiente virtual isolado
 #   2. testes       -> roda o PyTest (Quality Gate do modelo + API); se falhar, o build falha
 #   3. runtime      -> imagem final enxuta, usuário não-root, servida com Gunicorn
+#
+# Hardening: pacotes do SO atualizados no build e ferramentas de instalação
+# (pip, setuptools, wheel) removidas da imagem final, pois não são usadas em runtime.
 
 ARG PYTHON_VERSION=3.11
 
@@ -18,7 +21,8 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY api/requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt gunicorn==27.0.1
+RUN pip install -r /tmp/requirements.txt gunicorn==27.0.1 \
+    && python -m pip uninstall -y setuptools wheel
 
 # ---------------------------------------------------------------------- testes
 FROM dependencias AS testes
@@ -41,9 +45,14 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN useradd --create-home --uid 1000 triagem
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip setuptools wheel \
+    && useradd --create-home --uid 1000 triagem
 
 COPY --from=dependencias /opt/venv /opt/venv
+RUN /opt/venv/bin/python -m pip uninstall -y pip
 # Garante que a imagem final só é gerada se a etapa de testes passou.
 COPY --from=testes /tmp/testes-aprovados /tmp/testes-aprovados
 
@@ -64,6 +73,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/triagens', timeout=4)"
 
 # 1 worker + threads: o pipeline é carregado uma única vez e o SQLite não sofre
-# com escrita concorrente entre processos.
+# com escrita concorrente entre processos. O socket de controle do Gunicorn é
+# desativado (não é usado e permite rodar com sistema de arquivos somente leitura).
 CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", \
+     "--no-control-socket", "--worker-tmp-dir", "/dev/shm", \
      "--access-logfile", "-", "app:app"]
