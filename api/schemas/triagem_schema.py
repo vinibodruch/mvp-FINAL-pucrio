@@ -1,6 +1,7 @@
 """Schemas Pydantic da triagem, com validação de faixas fisiológicas."""
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from model.preditor import ResultadoPredicao
 from model.preprocessador import PreProcessador
 from model.triagem import Triagem
 
@@ -62,7 +63,16 @@ class TriagemViewSchema(BaseModel):
     temperatura_f: float = Field(..., description="Valor convertido enviado ao modelo")
     risco_codigo: int = Field(..., description="0 = Baixo, 1 = Médio, 2 = Alto")
     risco_label: str
-    confianca: float | None = Field(None, description="max(predict_proba), quando disponível")
+    confianca: float | None = Field(
+        None,
+        description="Proporção de casos de treino semelhantes com o mesmo resultado "
+        "(max de predict_proba). Não é probabilidade clínica calibrada.",
+    )
+    incerto: bool = Field(False, description="True quando a confiança está abaixo do limiar")
+    alertas: list[str] = Field(
+        default_factory=list,
+        description="Avisos de baixa confiança, empate ou valores fora da faixa de treinamento",
+    )
     data_insercao: str
 
 
@@ -79,8 +89,12 @@ class TriagemDelSchema(BaseModel):
     identificador: str
 
 
-def apresentar_triagem(triagem: Triagem, confianca: float | None = None) -> dict:
-    """Converte a entidade em dicionário compatível com `TriagemViewSchema`."""
+def apresentar_triagem(triagem: Triagem, resultado: ResultadoPredicao | None = None) -> dict:
+    """Converte a entidade em dicionário compatível com `TriagemViewSchema`.
+
+    `resultado` só existe logo após a predição; no histórico, confiança e
+    alertas não são armazenados.
+    """
     return {
         "id": triagem.id,
         "identificador": triagem.identificador,
@@ -94,7 +108,9 @@ def apresentar_triagem(triagem: Triagem, confianca: float | None = None) -> dict
         "temperatura_f": PreProcessador.celsius_para_fahrenheit(triagem.temperatura_c),
         "risco_codigo": triagem.risco_codigo,
         "risco_label": triagem.risco_label,
-        "confianca": confianca,
+        "confianca": resultado.confianca if resultado else None,
+        "incerto": resultado.incerto if resultado else False,
+        "alertas": resultado.alertas if resultado else [],
         "data_insercao": triagem.data_insercao.isoformat(),
     }
 

@@ -15,12 +15,25 @@ import pandas as pd
 import pytest
 from sklearn.pipeline import Pipeline
 
-from model import FEATURES, Avaliador, Carregador, PipelineLoader
+from model import (
+    FAIXAS_TREINO,
+    FEATURES,
+    LIMIAR_CONFIANCA,
+    Avaliador,
+    Carregador,
+    PipelineLoader,
+    Preditor,
+)
 
 PASTA_ML = Path(__file__).resolve().parent / "MachineLearning"
 CAMINHO_PIPELINE = PASTA_ML / "pipelines" / "maternal_risk_pipeline.pkl"
 CAMINHO_HASH = PASTA_ML / "pipelines" / "maternal_risk_pipeline.sha256"
 CAMINHO_TESTE = PASTA_ML / "data" / "test_dataset_maternal.csv"
+CAMINHO_DATASET = PASTA_ML / "data" / "maternal_health_risk.csv"
+
+# Perfil real que cai em uma folha com 1 caso de baixo e 1 de alto risco (50%/50%),
+# com glicemia e temperatura abaixo da faixa do dataset.
+PERFIL_EMPATE = [50, 120, 90, 4.88, 96.8, 88]
 
 # Acerto global consistente entre as 3 classes.
 THRESHOLD_ACURACIA = 0.78
@@ -102,3 +115,48 @@ def test_predicao_casos_clinicos_canonicos(
     """Perfis clínicos extremos devem ser classificados corretamente."""
     entrada = pd.DataFrame([perfil], columns=FEATURES)
     assert int(pipeline.predict(entrada)[0]) == classe_esperada
+
+
+# --- Regras de segurança clínica do Preditor ------------------------------
+
+
+@pytest.fixture(scope="module")
+def preditor(pipeline: Pipeline) -> Preditor:
+    return Preditor(pipeline)
+
+
+def test_empate_prioriza_maior_risco(preditor: Preditor) -> None:
+    """Empate Baixo x Alto deve resultar em Alto Risco (o Scikit-Learn daria Baixo)."""
+    entrada = pd.DataFrame([PERFIL_EMPATE], columns=FEATURES)
+    resultado = preditor.predizer(entrada)
+    assert int(preditor.pipeline.predict(entrada)[0]) == 0
+    assert resultado.risco_codigo == 2
+    assert resultado.confianca == pytest.approx(0.5)
+    assert resultado.incerto
+    assert any("Empate" in alerta for alerta in resultado.alertas)
+
+
+def test_alerta_fora_da_faixa_de_treinamento(preditor: Preditor) -> None:
+    """Glicemia e temperatura abaixo do dataset geram alerta de extrapolação."""
+    alertas = Preditor.verificar_faixas(pd.DataFrame([PERFIL_EMPATE], columns=FEATURES))
+    assert len(alertas) == 2
+    assert alertas[0].startswith("Glicemia")
+    assert alertas[1].startswith("Temperatura")
+
+
+def test_predicao_confiante_sem_alertas(preditor: Preditor) -> None:
+    """Perfil típico dentro da faixa: sem incerteza e sem alertas."""
+    resultado = preditor.predizer(pd.DataFrame([[25, 130, 80, 14.98, 98.06, 86]], columns=FEATURES))
+    assert resultado.risco_codigo == 2
+    assert resultado.confianca >= LIMIAR_CONFIANCA
+    assert not resultado.incerto
+    assert resultado.alertas == []
+
+
+def test_faixas_de_treinamento_conferem_com_dataset() -> None:
+    """As faixas usadas nos alertas são as do dataset (sem o outlier HeartRate = 7)."""
+    dados = Carregador.carregar_dados(CAMINHO_DATASET)
+    dados = dados[dados["HeartRate"] >= 40]
+    for coluna, faixa in FAIXAS_TREINO.items():
+        assert faixa.minimo == dados[coluna].min(), coluna
+        assert faixa.maximo == dados[coluna].max(), coluna

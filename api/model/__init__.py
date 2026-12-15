@@ -13,6 +13,7 @@ from model.avaliador import Avaliador
 from model.base import Base
 from model.carregador import FEATURES, TARGET, Carregador
 from model.pipeline import IntegridadeModeloError, PipelineLoader
+from model.preditor import FAIXAS_TREINO, LIMIAR_CONFIANCA, Preditor, ResultadoPredicao
 from model.preprocessador import PreProcessador
 from model.triagem import ROTULOS_RISCO, Triagem
 
@@ -27,7 +28,9 @@ Session = sessionmaker(bind=engine, expire_on_commit=False)
 Base.metadata.create_all(engine)
 
 __all__ = [
+    "FAIXAS_TREINO",
     "FEATURES",
+    "LIMIAR_CONFIANCA",
     "ROTULOS_RISCO",
     "TARGET",
     "Avaliador",
@@ -35,6 +38,8 @@ __all__ = [
     "IntegridadeModeloError",
     "PipelineLoader",
     "PreProcessador",
+    "Preditor",
+    "ResultadoPredicao",
     "Session",
     "Triagem",
 ]

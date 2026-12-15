@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from logger import logger
-from model import PipelineLoader, PreProcessador, Session, Triagem
+from model import PipelineLoader, Preditor, PreProcessador, Session, Triagem
 from schemas import (
     ErrorSchema,
     ListagemTriagensSchema,
@@ -63,7 +63,7 @@ CORS(app)
 home_tag = Tag(name="Documentação", description="Interface web e documentação Swagger")
 triagem_tag = Tag(name="Triagem", description="Predição de risco e histórico de triagens")
 
-pipeline_modelo = PipelineLoader.carregar_pipeline(CAMINHO_PIPELINE, CAMINHO_HASH)
+preditor = Preditor(PipelineLoader.carregar_pipeline(CAMINHO_PIPELINE, CAMINHO_HASH))
 logger.info("Pipeline carregado e integridade SHA-256 verificada: %s", CAMINHO_PIPELINE.name)
 
 
@@ -109,7 +109,11 @@ def buscar_triagem(query: TriagemBuscaSchema):
     responses={"200": TriagemViewSchema, "400": ErrorSchema, "409": ErrorSchema},
 )
 def criar_triagem(body: TriagemSchema):
-    """Valida os dados, converte °C→°F e mg/dL→mmol/L, prediz o risco e salva a triagem."""
+    """Valida os dados, converte °C→°F e mg/dL→mmol/L, prediz o risco e salva a triagem.
+
+    Em empate entre classes, prevalece a de maior risco; a resposta inclui
+    alertas de baixa confiança e de valores fora da faixa de treinamento.
+    """
     entrada = PreProcessador.preparar_entrada(
         idade=body.idade,
         pressao_sistolica=body.pressao_sistolica,
@@ -118,12 +122,7 @@ def criar_triagem(body: TriagemSchema):
         temperatura_c=body.temperatura_c,
         freq_cardiaca=body.freq_cardiaca,
     )
-    risco_codigo = int(pipeline_modelo.predict(entrada)[0])
-    confianca = (
-        round(float(pipeline_modelo.predict_proba(entrada).max()), 4)
-        if hasattr(pipeline_modelo, "predict_proba")
-        else None
-    )
+    resultado = preditor.predizer(entrada)
 
     triagem = Triagem(
         identificador=body.identificador,
@@ -133,7 +132,7 @@ def criar_triagem(body: TriagemSchema):
         glicemia_mgdl=body.glicemia_mgdl,
         temperatura_c=body.temperatura_c,
         freq_cardiaca=body.freq_cardiaca,
-        risco_codigo=risco_codigo,
+        risco_codigo=resultado.risco_codigo,
     )
     try:
         with Session() as session:
@@ -147,7 +146,7 @@ def criar_triagem(body: TriagemSchema):
         return {"mensagem": "Não foi possível salvar a triagem."}, 400
 
     logger.info("Triagem %s registrada com risco %s", triagem.identificador, triagem.risco_label)
-    return apresentar_triagem(triagem, confianca), 200
+    return apresentar_triagem(triagem, resultado), 200
 
 
 @app.delete(

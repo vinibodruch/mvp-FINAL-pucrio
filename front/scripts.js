@@ -86,6 +86,7 @@ function exibirResultado(triagem) {
   const secao = document.getElementById("resultado");
   secao.className = `cartao resultado risco-${triagem.risco_codigo}`;
   document.getElementById("resultado-risco").textContent = triagem.risco_label;
+  exibirAlertas(triagem.alertas || []);
   document.getElementById("resultado-identificador").textContent = triagem.identificador;
   document.getElementById("resultado-confianca").textContent =
     triagem.confianca === null ? "Não disponível" : `${formatarNumero(triagem.confianca * 100, 1)}%`;
@@ -95,6 +96,19 @@ function exibirResultado(triagem) {
     `${formatarNumero(triagem.temperatura_f)} °F (informado: ${formatarNumero(triagem.temperatura_c, 1)} °C)`;
   secao.hidden = false;
   secao.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/** Lista os avisos de segurança da predição (baixa confiança, empate, extrapolação). */
+function exibirAlertas(alertas) {
+  const lista = document.getElementById("resultado-alertas");
+  lista.replaceChildren(
+    ...alertas.map((texto) => {
+      const item = document.createElement("li");
+      item.textContent = texto;
+      return item;
+    }),
+  );
+  lista.hidden = alertas.length === 0;
 }
 
 function criarCelula(texto) {

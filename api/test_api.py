@@ -102,6 +102,21 @@ def test_criar_triagem_com_predicao(cliente: FlaskClient) -> None:
     assert corpo["glicemia_mmol"] == pytest.approx(14.98)
     assert corpo["temperatura_f"] == pytest.approx(98.06)
     assert 0.0 <= corpo["confianca"] <= 1.0
+    assert corpo["incerto"] is False
+    assert corpo["alertas"] == []
+
+
+def test_triagem_incerta_retorna_alertas(cliente: FlaskClient) -> None:
+    """Empate 50/50 com valores fora da faixa: Alto Risco por precaução + alertas."""
+    dados = payload(
+        identificador="TEST-INCERTO-01", idade=50, pressao_sistolica=120,
+        pressao_diastolica=90, glicemia_mgdl=88, temperatura_c=36.0, freq_cardiaca=88,
+    )
+    corpo = cliente.post("/triagem", json=dados).get_json()
+    assert corpo["risco_label"] == "Alto Risco"
+    assert corpo["confianca"] == pytest.approx(0.5)
+    assert corpo["incerto"] is True
+    assert len(corpo["alertas"]) == 4
 
 
 @pytest.mark.parametrize(

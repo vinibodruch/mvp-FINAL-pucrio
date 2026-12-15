@@ -64,9 +64,14 @@
     <section id="resultado" class="cartao resultado" aria-live="polite" hidden>
       <h2>Resultado da triagem</h2>
       <p class="resultado-risco" id="resultado-risco"></p>
+      <ul id="resultado-alertas" class="resultado-alertas" hidden></ul>
       <dl class="resultado-detalhes">
         <div><dt>Identificador</dt><dd id="resultado-identificador"></dd></div>
-        <div><dt>Confiança do modelo</dt><dd id="resultado-confianca"></dd></div>
+        <div>
+          <dt>Confiança do modelo</dt>
+          <dd id="resultado-confianca"></dd>
+          <small>Proporção de casos de treino semelhantes com o mesmo resultado. Não é probabilidade clínica.</small>
+        </div>
         <div><dt>Glicemia enviada ao modelo</dt><dd id="resultado-glicemia"></dd></div>
         <div><dt>Temperatura enviada ao modelo</dt><dd id="resultado-temperatura"></dd></div>
       </dl>

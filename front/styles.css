@@ -187,6 +187,20 @@ small {
 .resultado.risco-1 .resultado-risco { color: var(--medio); }
 .resultado.risco-2 .resultado-risco { color: var(--alto); }
 
+.resultado-alertas {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem 0.75rem 2rem;
+  border: 1px solid var(--medio);
+  border-radius: 6px;
+  background: #fff;
+  color: #6d4100;
+  font-weight: 600;
+}
+
+.resultado-alertas li + li {
+  margin-top: 0.35rem;
+}
+
 .resultado-detalhes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

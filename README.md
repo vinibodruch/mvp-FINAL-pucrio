@@ -285,7 +285,24 @@ Depois, abra no navegador:
 1. Clique em um dos botões **Exemplo: Baixo Risco**, **Exemplo: Médio Risco** ou **Exemplo: Alto Risco** para preencher o formulário. Cada clique gera um identificador novo, então não há conflito ao repetir.
 2. Ou preencha manualmente: identificador pseudonimizado (ex.: `GEST-001`), idade, pressões (mmHg), **glicemia em mg/dL**, **temperatura em °C** e frequência cardíaca (bpm).
 3. Clique em **Realizar Triagem**. Aparece um card colorido (verde, âmbar ou vermelho) com o risco previsto, a confiança do modelo e os valores convertidos (mmol/L e °F) que foram enviados ao modelo.
-4. A triagem é salva no SQLite e aparece no **Histórico**, onde também pode ser excluída.
+4. Se a predição for duvidosa, o card mostra **alertas** (veja abaixo).
+5. A triagem é salva no SQLite e aparece no **Histórico**, onde também pode ser excluída.
+
+### Confiança do modelo e alertas de segurança
+
+A **confiança** é o maior valor de `predict_proba`. Na Árvore de Decisão, isso corresponde à proporção de casos de treino, na folha onde o caso caiu, que tinham a classe prevista. **Não é uma probabilidade clínica calibrada.** Os 3 exemplos mostram 100% porque caem em folhas com uma única classe.
+
+Sobre a saída do modelo, o back-end (`api/model/preditor.py`) aplica três regras de segurança:
+
+| Regra | Quando acontece | Comportamento |
+|---|---|---|
+| **Desempate conservador** | Duas ou mais classes empatam na maior probabilidade | Prevalece a de **maior risco**. O Scikit-Learn escolheria a de menor índice, ou seja, Baixo. |
+| **Baixa confiança** | Confiança abaixo de **70%** | `incerto = true` e um alerta recomendando avaliação profissional |
+| **Fora da faixa de treinamento** | Algum atributo fora do intervalo visto no dataset: idade 10–70, PA sistólica 70–160, diastólica 49–100, glicemia 6–19 mmol/L (≈108–342 mg/dL), temperatura 98–103 °F (≈36,7–39,4 °C), FC 60–90 bpm | Um alerta por atributo, avisando que o modelo está extrapolando |
+
+Exemplo real: idade 50, PA 120/90, glicemia 88 mg/dL, 36 °C e FC 88 caem em uma folha com **1 caso de baixo e 1 de alto risco** (50%/50%). Sem as regras, o resultado seria "Baixo Risco". Com elas, a resposta é **Alto Risco** com 4 alertas: incerto, empate, glicemia fora da faixa e temperatura fora da faixa.
+
+Os alertas aparecem só na resposta da triagem recém-feita. O histórico guarda apenas a classe final.
 
 ![Swagger](docs/img/swagger.png)
 
@@ -323,6 +340,10 @@ Carrega o pipeline salvo e o `test_dataset_maternal.csv`, que é o conjunto *hol
 | `test_desempenho_modelo_classificacao` | **Acurácia ≥ 0,78**, **F1 ponderado ≥ 0,78** e **Recall de Alto Risco ≥ 0,90** |
 | `test_sanidade_predicoes` | Predições em `{0, 1, 2}`, uma por amostra |
 | `test_predicao_casos_clinicos_canonicos` | Um perfil extremo de alto risco é classificado como 2 e um perfil saudável como 0 |
+| `test_empate_prioriza_maior_risco` | O empate 50/50 entre Baixo e Alto resulta em Alto Risco, marcado como incerto |
+| `test_alerta_fora_da_faixa_de_treinamento` | Glicemia e temperatura abaixo do dataset geram alerta de extrapolação |
+| `test_predicao_confiante_sem_alertas` | Um perfil típico dentro da faixa não gera alertas |
+| `test_faixas_de_treinamento_conferem_com_dataset` | As faixas usadas nos alertas batem com o mínimo e o máximo do dataset |
 
 **Por que esses thresholds:** ficam cerca de 5 pontos percentuais abaixo do resultado real no teste (0,833 / 0,831 / 0,964). O recall de Alto Risco tem o limite mais rígido porque, na triagem materna, o falso negativo (gestante de alto risco classificada como baixo ou médio) é o erro mais perigoso.
 
@@ -330,10 +351,10 @@ Carrega o pipeline salvo e o `test_dataset_maternal.csv`, que é o conjunto *hol
 
 - Conversões: `36,7 °C ≈ 98,06 °F`, `37 °C = 98,6 °F`, `126 mg/dL ≈ 6,99 mmol/L`, `270 mg/dL ≈ 14,98 mmol/L`, além da ordem das features.
 - Navegação: `/` redireciona para o front-end, `/docs` para o Swagger, e o front-end é servido pelo Flask.
-- CRUD + predição: criar (200), listar, buscar (200/404), duplicado (409) e remover (200/404). Os 3 botões de exemplo do front-end resultam em Baixo, Médio e Alto Risco.
+- CRUD + predição: criar (200), listar, buscar (200/404), duplicado (409) e remover (200/404). Os 3 botões de exemplo do front-end resultam em Baixo, Médio e Alto Risco, e uma triagem incerta retorna Alto Risco com alertas.
 - Validação defensiva (422): FC = 7 bpm, temperatura de 55 °C, diastólica ≥ sistólica, idade e glicemia fora da faixa, identificador com HTML ou curto demais, tipo inválido e campo ausente.
 
-Resultado esperado: **29 testes passando**.
+Resultado esperado: **34 testes passando**.
 
 ---
 
@@ -365,7 +386,9 @@ Resposta (resumida):
   "temperatura_f": 98.06,
   "risco_codigo": 2,
   "risco_label": "Alto Risco",
-  "confianca": 1.0
+  "confianca": 1.0,
+  "incerto": false,
+  "alertas": []
 }
 ```
 
@@ -422,6 +445,7 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 - ***Data poisoning* e *drift*:** o outlier `HeartRate = 7` mostra como dados corrompidos chegam à base. Todo retreinamento deve validar schema e faixas antes do treino e passar pelo **Quality Gate do PyTest** antes de ser promovido.
 - **Viés geográfico:** os dados vêm de clínicas rurais de Bangladesh. Antes de qualquer uso clínico no Brasil, o modelo teria de ser revalidado com dados locais.
 - ***Human-in-the-loop* [Implementado no MVP]:** a interface avisa que o sistema é **apoio educacional** e **não substitui avaliação médica**.
+- **Predição conservadora e transparente [Implementado no MVP]:** em empates, prevalece a classe de maior risco. Predições com confiança abaixo de 70%, ou com valores fora da faixa de treinamento, recebem alertas explícitos. Isso evita que um caso duvidoso apareça como "Baixo Risco" sem ressalvas.
 
 ---
 
