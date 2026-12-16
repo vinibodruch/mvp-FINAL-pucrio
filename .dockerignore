@@ -15,3 +15,8 @@ Dockerfile
 docker-compose.yml
 .dockerignore
 .DS_Store
+front/node_modules/
+front/dist/
+front/test-results/
+front/playwright-report/
+front/coverage/

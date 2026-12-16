@@ -2,14 +2,23 @@
 #
 # Imagem da aplicação de Triagem de Risco na Saúde Materna.
 # Build multi-stage:
-#   1. dependencias -> instala as bibliotecas em um ambiente virtual isolado
-#   2. testes       -> roda o PyTest (Quality Gate do modelo + API); se falhar, o build falha
-#   3. runtime      -> imagem final enxuta, usuário não-root, servida com Gunicorn
+#   1. frontend    -> testa e compila a interface React
+#   2. dependencias -> instala as bibliotecas Python em um ambiente virtual isolado
+#   3. testes       -> roda o PyTest (modelo + API); se falhar, o build falha
+#   4. runtime      -> imagem final enxuta, usuário não-root, servida com Gunicorn
 #
 # Hardening: pacotes do SO atualizados no build e ferramentas de instalação
 # (pip, setuptools, wheel) removidas da imagem final, pois não são usadas em runtime.
 
 ARG PYTHON_VERSION=3.11
+
+# -------------------------------------------------------------------- frontend
+FROM node:24-alpine AS frontend
+WORKDIR /front
+COPY front/package.json front/package-lock.json ./
+RUN npm ci
+COPY front/ ./
+RUN npm test && npm run build
 
 # ---------------------------------------------------------------- dependencias
 FROM python:${PYTHON_VERSION}-slim AS dependencias
@@ -29,7 +38,7 @@ FROM dependencias AS testes
 
 WORKDIR /app
 COPY api/ api/
-COPY front/ front/
+COPY --from=frontend /front/dist/ front/dist/
 
 WORKDIR /app/api
 RUN python -m pytest -v -p no:cacheprovider && touch /tmp/testes-aprovados
@@ -58,7 +67,7 @@ COPY --from=testes /tmp/testes-aprovados /tmp/testes-aprovados
 
 WORKDIR /app
 COPY --chown=triagem:triagem api/ api/
-COPY --chown=triagem:triagem front/ front/
+COPY --from=frontend --chown=triagem:triagem /front/dist/ front/dist/
 RUN rm -f api/test_*.py \
     && mkdir -p api/database api/log \
     && chown -R triagem:triagem api/database api/log

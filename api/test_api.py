@@ -4,6 +4,7 @@ Usa um banco SQLite temporário (variável `TRIAGEM_DB_URL`), sem tocar no banco
 real da aplicação.
 """
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -81,6 +82,23 @@ def test_front_end_servido(cliente: FlaskClient) -> None:
     resposta = cliente.get("/front/index.html")
     assert resposta.status_code == 200
     assert "Triagem de Risco na Saúde Materna" in resposta.get_data(as_text=True)
+
+
+def test_assets_do_react_servidos(cliente: FlaskClient) -> None:
+    """O HTML publicado referencia o build, não código-fonte JSX."""
+    html = cliente.get("/front/index.html").get_data(as_text=True)
+    assets = re.findall(r'(?:src|href)="(/front/assets/[^\"]+)"', html)
+    assert assets, "Execute npm run build na pasta front antes dos testes."
+    assert "/src/main.jsx" not in html
+    for asset in assets:
+        assert cliente.get(asset).status_code == 200
+    assert cliente.get("/front/favicon.svg").status_code == 200
+
+
+def test_codigo_fonte_front_end_nao_exposto(cliente: FlaskClient) -> None:
+    """Somente os arquivos compilados são publicados pelo Flask."""
+    assert cliente.get("/front/src/App.jsx").status_code == 404
+    assert cliente.get("/front/package.json").status_code == 404
 
 
 def test_docs_redirect(cliente: FlaskClient) -> None:

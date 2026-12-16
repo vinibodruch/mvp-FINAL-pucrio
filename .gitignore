@@ -19,6 +19,13 @@ notebook/artefatos/
 # Jupyter
 .ipynb_checkpoints/
 
+# Front-end: dependências, build e resultados dos testes
+front/node_modules/
+front/dist/
+front/test-results/
+front/playwright-report/
+front/coverage/
+
 # Sistema operacional / IDEs
 .DS_Store
 .idea/

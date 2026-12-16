@@ -1,6 +1,6 @@
 """API Flask + OpenAPI para triagem de risco na saúde materna.
 
-Serve também o front-end (pasta `front/`). Execute com `python app.py` e acesse
+Serve também o build React (pasta `front/dist/`). Execute com `python app.py` e acesse
 http://127.0.0.1:5000 (interface) ou http://127.0.0.1:5000/docs (Swagger).
 """
 from pathlib import Path
@@ -52,7 +52,7 @@ info = Info(
 app = OpenAPI(
     __name__,
     info=info,
-    static_folder="../front",
+    static_folder="../front/dist",
     static_url_path="/front",
     validation_error_status=422,
     validation_error_model=ValidacaoErrorSchema,

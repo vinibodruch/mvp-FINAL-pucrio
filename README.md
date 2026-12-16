@@ -9,10 +9,17 @@ MVP da Pós-Graduação em Engenharia de Software (PUC-Rio) — Sprint **Qualida
 Protótipo educacional para classificação do risco gestacional (Baixo, Médio ou Alto) a partir de 6 atributos de saúde. O objetivo é demonstrar o treinamento de um modelo e sua integração com uma aplicação web simples, não validar uma ferramenta clínica. O projeto tem três partes:
 
 1. **Notebook Google Colab**: análise exploratória, comparação de 4 algoritmos clássicos, otimização de hiperparâmetros e exportação do modelo.
-2. **Aplicação full stack**: API Flask + OpenAPI + SQLite que carrega o pipeline treinado, e um front-end HTML/CSS/JS para fazer triagens.
+2. **Aplicação full stack**: API Flask + OpenAPI + SQLite que carrega o pipeline treinado, e uma interface React com CSS próprio para fazer triagens.
 3. **Testes automatizados com PyTest**: verificação dos requisitos de desempenho do protótipo e testes da API.
 
 ![Interface da aplicação](docs/img/interface.png)
+
+<details>
+<summary>Interface em celular</summary>
+
+<img src="docs/img/interface-mobile.png" width="390" alt="Interface mobile com formulário, resultado de alto risco e histórico de triagens" />
+
+</details>
 
 ---
 
@@ -24,7 +31,7 @@ Protótipo educacional para classificação do risco gestacional (Baixo, Médio 
 - [4. Pré-requisitos](#4-pré-requisitos)
 - [5. Executando com Docker (recomendado)](#5-executando-com-docker-recomendado)
 - [6. Executando localmente (sem Docker)](#6-executando-localmente-sem-docker)
-- [7. Executando os testes (PyTest)](#7-executando-os-testes-pytest)
+- [7. Executando os testes](#7-executando-os-testes)
 - [8. API — rotas](#8-api--rotas)
 - [9. Reflexão sobre desenvolvimento de software seguro](#9-reflexão-sobre-desenvolvimento-de-software-seguro)
 - [10. Solução de problemas](#10-solução-de-problemas)
@@ -55,7 +62,7 @@ Protótipo educacional para classificação do risco gestacional (Baixo, Médio 
 ```text
 mvp-FINAL-pucrio/
 ├── README.md
-├── Dockerfile                             # Build multi-stage (dependências → testes → runtime)
+├── Dockerfile                             # Build React, testes e runtime Python
 ├── docker-compose.yml                     # Sobe a aplicação com volume para o SQLite
 ├── .dockerignore
 ├── .gitignore
@@ -87,9 +94,17 @@ mvp-FINAL-pucrio/
 │       ├── triagem_schema.py              # Pydantic com faixas fisiológicas
 │       └── error_schema.py                # Erros padronizados
 └── front/
-    ├── index.html                         # Formulário, 3 botões de exemplo e histórico
-    ├── styles.css
-    └── scripts.js                         # fetch() + DOM com textContent (sem innerHTML)
+    ├── package.json / package-lock.json    # Dependências e comandos do front-end
+    ├── index.html                         # Entrada da aplicação React
+    ├── vite.config.js / playwright.config.js
+    ├── public/favicon.svg
+    ├── src/
+    │   ├── App.jsx / main.jsx / styles.css
+    │   ├── api.js / domain.js             # HTTP e validação do formulário
+    │   ├── components/                   # Formulário, resultado e histórico
+    │   └── *.test.js / *.test.jsx         # Testes com Vitest
+    ├── tests/                            # E2E, acessibilidade e capturas
+    └── dist/                             # Build gerado, não versionado
 ```
 
 ---
@@ -139,9 +154,9 @@ Há duas formas de executar. Escolha uma.
 | Forma | O que precisa |
 |---|---|
 | **Docker (recomendado)** | Git e [Docker](https://docs.docker.com/get-docker/) com Docker Compose (Docker Desktop no macOS/Windows) |
-| **Local, sem Docker** | Git e **Python 3.11 ou superior** (verifique com `python3 --version`) |
+| **Local, sem Docker** | Git, **Python 3.11 ou superior** e **Node.js 24 ou superior** |
 
-Nas duas, use um navegador moderno. Não é preciso Node.js nem banco de dados externo: o SQLite é criado automaticamente.
+Nas duas, use um navegador moderno. O SQLite é criado automaticamente. Com Docker, não é necessário instalar Python ou Node.js na máquina. Na execução local, Node.js é usado para compilar a interface; depois, o Flask serve os arquivos de `front/dist/` e a API no mesmo endereço.
 
 Primeiro, clone o repositório:
 
@@ -154,7 +169,7 @@ cd mvp-FINAL-pucrio
 
 ## 5. Executando com Docker (recomendado)
 
-O `Dockerfile` instala as dependências, executa o PyTest durante o build e prepara a aplicação com Gunicorn e usuário não-root. Se algum teste falhar, a imagem final não é gerada. Docker é uma alternativa à execução local, não uma dependência obrigatória do projeto.
+O `Dockerfile` compila o React com Vite, executa os testes do front-end e o PyTest, e prepara a aplicação com Gunicorn e usuário não-root. Se algum teste falhar, a imagem final não é gerada. O container final contém apenas o build da interface e a aplicação Python; não precisa executar Node.js.
 
 ### 5.1 Com Docker Compose
 
@@ -210,7 +225,7 @@ docker build --no-cache --progress=plain --target testes -t triagem-testes .
 
 ### 5.3 Arquiteturas (Intel/AMD e ARM/Apple Silicon)
 
-A imagem funciona em **`linux/amd64`** (Intel/AMD) e **`linux/arm64`** (Apple Silicon, ARM), e foi testada nas duas: build com PyTest aprovado e predição correta. Os comandos das Seções 5.1 e 5.2 já compilam para a arquitetura da máquina, sem nenhuma alteração.
+A versão React foi validada em **`linux/arm64`** (Apple Silicon), com testes no build e execução no navegador. Os comandos das Seções 5.1 e 5.2 compilam para a arquitetura da máquina. A validação desta versão não incluiu execução em Intel/AMD.
 
 Para gerar a imagem de **outra** arquitetura, por exemplo uma imagem Intel a partir de um Mac com Apple Silicon:
 
@@ -261,7 +276,16 @@ pip install -r api/requirements.txt
 
 ### 6.3 Subir a aplicação
 
-Com o ambiente virtual ativo:
+Primeiro, compile a interface a partir da raiz do repositório:
+
+```bash
+cd front
+npm ci
+npm run build
+cd ..
+```
+
+O build gera `front/dist/`. Não abra `front/index.html` diretamente: ele é o arquivo-fonte do Vite. Com o ambiente virtual Python ativo:
 
 ```bash
 cd api
@@ -284,11 +308,26 @@ Depois, abra no navegador:
 
 ### Usando a interface
 
-1. Clique em um dos botões **Exemplo: Baixo Risco**, **Exemplo: Médio Risco** ou **Exemplo: Alto Risco** para preencher o formulário. Cada clique gera um identificador novo, então não há conflito ao repetir.
+1. Clique em **Baixo risco**, **Médio risco** ou **Alto risco** na área de exemplos para preencher o formulário. Cada clique gera um identificador novo; o exemplo só é enviado ao clicar em Realizar triagem.
 2. Ou preencha manualmente: identificador pseudonimizado (ex.: `GEST-001`), idade, pressões (mmHg), **glicemia em mg/dL**, **temperatura em °C** e frequência cardíaca (bpm).
-3. Clique em **Realizar Triagem**. Aparece um card colorido (verde, âmbar ou vermelho) com o risco previsto, a confiança do modelo e os valores convertidos (mmol/L e °F) que foram enviados ao modelo.
+3. Clique em **Realizar triagem**. O resultado mostra o risco previsto, a confiança do modelo e os valores convertidos (mmol/L e °F). O botão fica desabilitado enquanto a requisição está em andamento.
 4. Se a predição for duvidosa, o card mostra **alertas** (veja abaixo).
-5. A triagem é salva no SQLite e aparece no **Histórico**, onde também pode ser excluída.
+5. A triagem é salva no SQLite e aparece no **Histórico**, onde pode ser excluída após confirmação. O botão **Atualizar** recarrega os registros e permite tentar novamente se houver falha de conexão.
+
+### Acessibilidade da interface
+
+- Labels associados aos campos, unidades visíveis e erros vinculados com `aria-describedby`.
+- Foco no primeiro campo inválido e no título do resultado após uma predição.
+- Link para pular ao conteúdo, foco visível e navegação por teclado.
+- Diálogo nativo de exclusão, com foco inicial em Cancelar e fechamento por Escape.
+- Riscos identificados por texto, não apenas pela cor; mensagens de status para leitores de tela.
+- Layout responsivo, tabela com rolagem própria e respeito a `prefers-reduced-motion`.
+
+As verificações automáticas de acessibilidade cobrem os estados inicial, resultado e diálogo. Elas não substituem avaliação manual completa com leitores de tela.
+
+### Desenvolvimento da interface (opcional)
+
+Com a API já rodando na porta 5000, execute `npm run dev` dentro de `front/` e abra o endereço informado pelo Vite (normalmente `http://127.0.0.1:5173/front/`). O proxy encaminha as chamadas para a API. Após alterações, rode `npm run build` novamente para atualizar a versão servida pelo Flask.
 
 ### Confiança do modelo e alertas de segurança
 
@@ -314,9 +353,9 @@ Para encerrar o servidor, pressione `Ctrl + C` no terminal.
 
 ---
 
-## 7. Executando os testes (PyTest)
+## 7. Executando os testes
 
-Os testes já rodam automaticamente no build do Docker (Seção 5). Para executá-los localmente, com o ambiente virtual ativo:
+Os testes do React e do Python rodam automaticamente no build do Docker. Os testes de navegador são executados separadamente. Para o PyTest local, compile primeiro a interface conforme a Seção 6.3 e, com o ambiente virtual ativo:
 
 ```bash
 cd api
@@ -356,7 +395,35 @@ Carrega o pipeline salvo e o `test_dataset_maternal.csv`, cujas linhas foram res
 - CRUD + predição: criar (200), listar, buscar (200/404), duplicado (409) e remover (200/404). Os 3 botões de exemplo do front-end resultam em Baixo, Médio e Alto Risco, e uma triagem incerta retorna Alto Risco com alertas.
 - Validação defensiva (422): FC = 7 bpm, temperatura de 55 °C, diastólica ≥ sistólica, idade e glicemia fora da faixa, identificador com HTML ou curto demais, tipo inválido e campo ausente.
 
-Resultado esperado: **34 testes passando**.
+Também são verificadas as referências aos assets compilados e a não exposição do código-fonte do front-end. Resultado esperado: **36 testes passando**.
+
+### Front-end: Vitest e testes no navegador
+
+Dentro de `front/`, após `npm ci`:
+
+```bash
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+- **34 testes com Vitest:** validação, exemplos, erros HTTP, carregamento, predição, exclusão, respostas antigas do histórico e renderização de texto sem interpretar HTML.
+- **20 testes E2E:** os três riscos, persistência após recarga, duplicados, alertas, fluxo completo por teclado, exclusão, carregamento, falha de rede, Swagger, telas pequenas e auditorias com axe-core.
+
+O E2E local inicia uma API com banco temporário na porta 8765 e a encerra ao concluir. Ele usa o Python de `.venv/` na raiz; não usa o histórico da aplicação. Para verificar a formatação do front-end, execute `npm run format:check`.
+
+Para executar contra um container de teste já iniciado, use `E2E_BASE_URL=http://127.0.0.1:8766 npm run test:e2e`. No PowerShell, defina `$env:E2E_BASE_URL` antes do comando. A suíte cria e remove apenas os próprios registros, mas recomenda-se um container isolado.
+
+### Atualizar as imagens
+
+Com uma instância de teste rodando, dentro de `front/`:
+
+```bash
+E2E_BASE_URL=http://127.0.0.1:8766 npm run screenshots
+```
+
+O comando atualiza `docs/img/interface.png`, `interface-mobile.png` e `swagger.png`, usando apenas registros de demonstração, removidos ao concluir.
 
 ---
 
@@ -422,7 +489,7 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 
 - **Validação no back-end [Implementado no MVP]:** o servidor não confia no cliente. Schemas Pydantic validam tipos, tamanhos e **faixas fisiológicas**: FC entre 40 e 200 bpm (o que bloqueia leituras como o `HeartRate = 7` achado na EDA) e diastólica menor que sistólica. Entradas inválidas recebem 422 com mensagem padronizada.
 - **SQL Injection [Implementado no MVP]:** todo acesso ao banco passa pelo ORM SQLAlchemy, com consultas parametrizadas e sem concatenar SQL.
-- **XSS [Implementado no MVP]:** o front-end monta o DOM com `createElement` + `textContent` e não usa `innerHTML` com dados do usuário. O back-end rejeita identificadores com caracteres como `<` e `>`.
+- **XSS [Implementado no MVP]:** o React renderiza os valores como texto, sem `dangerouslySetInnerHTML`. O back-end rejeita identificadores com caracteres como `<` e `>`; os testes também verificam que texto da API não é interpretado como HTML.
 - **Erros e logs [Implementado no MVP]:** as respostas de erro são padronizadas e não expõem *stack traces* nem caminhos internos. Os logs registram só o identificador pseudonimizado e o risco previsto, nunca os valores clínicos.
 
 ### 9.3 Serialização do modelo (`pickle`)
@@ -437,10 +504,10 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 - **CORS:** liberado em desenvolvimento local. Em produção, deve aceitar apenas o domínio oficial do front-end.
 - **Para uso real:** seriam necessários HTTPS/TLS, autenticação, autorização e limites de requisições. Esses controles não foram implementados neste protótipo.
 - **Container [Implementado no MVP]:**
-  - A imagem roda com usuário não-root, não leva os arquivos de teste e só é gerada se o PyTest passar no build (Quality Gate no próprio pipeline de build).
+  - A imagem roda com usuário não-root, não leva o código-fonte nem as dependências Node.js do front-end, e só é gerada se os testes do React e o PyTest passarem no build.
   - Os pacotes do sistema são atualizados no build, e as ferramentas de instalação são removidas da imagem final. Isso não dispensa a verificação periódica de vulnerabilidades das dependências e da imagem base.
   - Em execução: sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges`, porta publicada só em `127.0.0.1` e socket de controle do Gunicorn desativado.
-- **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt`. Em produção, somar verificação contínua com `pip-audit` ou Dependabot.
+- **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt` e no `package.json`, com `package-lock.json` para instalação reproduzível via `npm ci`. Em produção, somar verificação contínua com `pip-audit`, `npm audit` ou Dependabot.
 
 ### 9.5 Segurança de ML e ética clínica
 
@@ -464,6 +531,8 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 | `IntegridadeModeloError: Hash SHA-256 ... não confere` | O `.pkl` foi alterado. Restaure com `git checkout api/MachineLearning/pipelines/`. |
 | Windows: o PowerShell bloqueia `Activate.ps1` | Rode `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` ou use o `activate.bat` no cmd. |
 | Erro 409 ao enviar uma triagem | Já existe uma triagem com esse identificador. Use outro ou exclua a existente no histórico. |
+| Interface retorna 404 ou o teste de assets falha | Dentro de `front/`, execute `npm ci` e `npm run build`. O Flask serve `front/dist/`, não o código-fonte. |
+| Playwright não encontra o Chromium | Dentro de `front/`, execute `npx playwright install chromium`. |
 
 ---
 
