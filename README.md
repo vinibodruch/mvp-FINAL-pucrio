@@ -12,19 +12,27 @@ Protótipo educacional para classificação do risco gestacional (Baixo, Médio 
 2. **Aplicação full stack**: API Flask + OpenAPI + SQLite que carrega o pipeline treinado, e uma interface React com CSS próprio para fazer triagens.
 3. **Testes automatizados com PyTest**: verificação dos requisitos de desempenho do protótipo e testes da API.
 
-![Interface da aplicação](docs/img/interface.png)
+## TL;DR
 
-<details>
-<summary>Interface em celular</summary>
+**Para executar rapidamente, basta ter Git e Docker Desktop instalado e em execução.** Não é necessário instalar Python ou Node.js na máquina.
 
-<img src="docs/img/interface-mobile.png" width="390" alt="Interface mobile com formulário, resultado de alto risco e histórico de triagens" />
+```bash
+git clone https://github.com/vinibodruch/mvp-FINAL-pucrio.git
+cd mvp-FINAL-pucrio
+docker compose up --build -d
+```
 
-</details>
+Abra **[a aplicação em http://localhost:8080](http://localhost:8080)**. A documentação da API fica em [http://localhost:8080/docs](http://localhost:8080/docs).
+
+O Docker compila a interface, executa os testes e inicia a aplicação. O primeiro build pode levar alguns minutos. Se você já clonou o projeto, basta executar o último comando na raiz do repositório.
+
+Para parar, use `docker compose down`; o histórico é mantido. Prefere executar sem Docker? Veja a [instalação local](#6-executando-localmente-sem-docker).
 
 ---
 
 ## Sumário
 
+- [TL;DR — executar rapidamente](#tldr)
 - [1. Dataset](#1-dataset)
 - [2. Estrutura do repositório](#2-estrutura-do-repositório)
 - [3. Notebook de Machine Learning (Google Colab)](#3-notebook-de-machine-learning-google-colab)
@@ -36,6 +44,15 @@ Protótipo educacional para classificação do risco gestacional (Baixo, Médio 
 - [9. Reflexão sobre desenvolvimento de software seguro](#9-reflexão-sobre-desenvolvimento-de-software-seguro)
 - [10. Solução de problemas](#10-solução-de-problemas)
 - [11. Aviso](#11-aviso)
+
+![Interface da aplicação](docs/img/interface.png)
+
+<details>
+<summary>Interface em celular</summary>
+
+<img src="docs/img/interface-mobile.png" width="390" alt="Interface mobile com formulário, resultado de alto risco e histórico de triagens" />
+
+</details>
 
 ---
 
@@ -477,25 +494,25 @@ Resposta (resumida):
 
 ## 9. Reflexão sobre desenvolvimento de software seguro
 
-A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, Lei nº 13.709/2018, Art. 5º, II e Art. 11). Os itens marcados com **[Implementado no MVP]** estão aplicados no código.
+A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, Lei nº 13.709/2018, Art. 5º, II e Art. 11).
 
 ### 9.1 Privacidade, LGPD e anonimização
 
-- **Minimização e pseudonimização [Implementado no MVP]:** a aplicação não coleta nome, CPF, RG nem endereço. Cada triagem é identificada só por um código pseudonimizado (ex.: `GEST-001`), e o schema aceita apenas letras, números, `-` e `_`.
+- **Minimização e pseudonimização:** a aplicação não coleta nome, CPF, RG nem endereço. Cada triagem é identificada só por um código pseudonimizado (ex.: `GEST-001`), e o schema aceita apenas letras, números, `-` e `_`.
 - **Anonimização para (re)treinamento:** antes de usar dados reais para treinar, seria preciso remover identificadores diretos e tratar **quase-identificadores** (idade exata + clínica + data) com generalização (faixas etárias), supressão ou ***k*-anonimato**, para que gestantes de comunidades pequenas não sejam reidentificadas.
-- **Governança:** base legal definida (tutela da saúde ou consentimento específico), política de retenção e descarte e trilha de auditoria de acesso.
+- **Governança:** em uso real, seria necessário definir a base legal (como tutela da saúde ou consentimento específico, conforme o contexto), a política de retenção e descarte e a trilha de auditoria de acesso.
 
 ### 9.2 Validação defensiva e OWASP
 
-- **Validação no back-end [Implementado no MVP]:** o servidor não confia no cliente. Schemas Pydantic validam tipos, tamanhos e **faixas fisiológicas**: FC entre 40 e 200 bpm (o que bloqueia leituras como o `HeartRate = 7` achado na EDA) e diastólica menor que sistólica. Entradas inválidas recebem 422 com mensagem padronizada.
-- **SQL Injection [Implementado no MVP]:** todo acesso ao banco passa pelo ORM SQLAlchemy, com consultas parametrizadas e sem concatenar SQL.
-- **XSS [Implementado no MVP]:** o React renderiza os valores como texto, sem `dangerouslySetInnerHTML`. O back-end rejeita identificadores com caracteres como `<` e `>`; os testes também verificam que texto da API não é interpretado como HTML.
-- **Erros e logs [Implementado no MVP]:** as respostas de erro são padronizadas e não expõem *stack traces* nem caminhos internos. Os logs registram só o identificador pseudonimizado e o risco previsto, nunca os valores clínicos.
+- **Validação no back-end:** o servidor não confia no cliente. Schemas Pydantic validam tipos, tamanhos e **faixas fisiológicas**: FC entre 40 e 200 bpm (o que bloqueia leituras como o `HeartRate = 7` achado na EDA) e diastólica menor que sistólica. Entradas inválidas recebem 422 com mensagem padronizada.
+- **SQL Injection:** todo acesso ao banco passa pelo ORM SQLAlchemy, com consultas parametrizadas e sem concatenar SQL.
+- **XSS:** o React renderiza os valores como texto, sem `dangerouslySetInnerHTML`. O back-end rejeita identificadores com caracteres como `<` e `>`; os testes também verificam que texto da API não é interpretado como HTML.
+- **Erros e logs:** as respostas de erro são padronizadas e não expõem *stack traces* nem caminhos internos. Os logs registram só o identificador pseudonimizado e o risco previsto, nunca os valores clínicos.
 
 ### 9.3 Serialização do modelo (`pickle`)
 
 - **Risco:** `pickle.load()` pode **executar código arbitrário** se o `.pkl` for adulterado.
-- **Verificação de integridade [Implementado no MVP]:** o hash SHA-256 é gerado na exportação e, quando o arquivo de hash está presente, conferido antes de desserializar (`model/pipeline.py`). Se divergir, a carga é interrompida. O teste também exige a presença desse arquivo. O hash não autentica a origem do modelo: devem ser carregados apenas artefatos confiáveis, com o modelo e sua referência de hash protegidos contra alteração.
+- **Verificação de integridade:** o hash SHA-256 é gerado na exportação e, quando o arquivo de hash está presente, conferido antes de desserializar (`model/pipeline.py`). Se divergir, a carga é interrompida. O teste também exige a presença desse arquivo. O hash não autentica a origem do modelo: devem ser carregados apenas artefatos confiáveis, com o modelo e sua referência de hash protegidos contra alteração.
 - **Para produção:** trocar por formatos que não executam código, como **ONNX** (`skl2onnx` + `onnxruntime`) ou **`skops.io`**, guardados em um *Model Registry* com assinatura digital e acesso restrito.
 
 ### 9.4 API, transporte e ambiente
@@ -503,18 +520,18 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 - **Uso local:** a execução com `python app.py` escuta em `127.0.0.1` e usa `debug=False`. O Compose também publica a porta apenas no endereço local.
 - **CORS:** liberado em desenvolvimento local. Em produção, deve aceitar apenas o domínio oficial do front-end.
 - **Para uso real:** seriam necessários HTTPS/TLS, autenticação, autorização e limites de requisições. Esses controles não foram implementados neste protótipo.
-- **Container [Implementado no MVP]:**
+- **Container:**
   - A imagem roda com usuário não-root, não leva o código-fonte nem as dependências Node.js do front-end, e só é gerada se os testes do React e o PyTest passarem no build.
   - Os pacotes do sistema são atualizados no build, e as ferramentas de instalação são removidas da imagem final. Isso não dispensa a verificação periódica de vulnerabilidades das dependências e da imagem base.
   - Em execução: sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges`, porta publicada só em `127.0.0.1` e socket de controle do Gunicorn desativado.
-- **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt` e no `package.json`, com `package-lock.json` para instalação reproduzível via `npm ci`. Em produção, somar verificação contínua com `pip-audit`, `npm audit` ou Dependabot.
+- **Dependências:** versões fixadas no `requirements.txt` e no `package.json`, com `package-lock.json` para instalação reproduzível via `npm ci`. Em produção, somar verificação contínua com `pip-audit`, `npm audit` ou Dependabot.
 
 ### 9.5 Segurança de ML e ética clínica
 
 - ***Data poisoning* e *drift*:** o outlier `HeartRate = 7` mostra como dados corrompidos chegam à base. Todo retreinamento deve validar schema e faixas antes do treino e passar pelo **Quality Gate do PyTest** antes de ser promovido.
 - **Viés geográfico:** os dados vêm de clínicas rurais de Bangladesh. Antes de qualquer uso clínico no Brasil, o modelo teria de ser revalidado com dados locais.
-- ***Human-in-the-loop* [Implementado no MVP]:** a interface avisa que o sistema é **apoio educacional** e **não substitui avaliação médica**.
-- **Predição conservadora e transparente [Implementado no MVP]:** em empates, prevalece a classe de maior risco. Predições com confiança abaixo de 70%, ou com valores fora da faixa de treinamento, recebem alertas explícitos. Isso evita que um caso duvidoso apareça como "Baixo Risco" sem ressalvas.
+- ***Human-in-the-loop*:** a interface avisa que o sistema é **apoio educacional** e **não substitui avaliação médica**.
+- **Predição conservadora e transparente:** em empates, prevalece a classe de maior risco. Predições com confiança abaixo de 70%, ou com valores fora da faixa de treinamento, recebem alertas explícitos. Isso evita que um caso duvidoso apareça como "Baixo Risco" sem ressalvas.
 
 ---
 
