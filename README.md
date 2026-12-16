@@ -2,15 +2,15 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/vinibodruch/mvp-FINAL-pucrio/blob/main/notebook/Maternal_Health_Risk_Classification.ipynb)
 
-> **🎬 Vídeo de apresentação (≤ 3 min):** _LINK_DO_VIDEO_AQUI_
+Vídeo de apresentação (até 3 minutos): a publicar.
 
 MVP da Pós-Graduação em Engenharia de Software (PUC-Rio) — Sprint **Qualidade de Software, Segurança e Sistemas Inteligentes**.
 
-O projeto classifica o **risco gestacional** (Baixo, Médio ou Alto) a partir de 6 sinais vitais. Ele tem três partes:
+Protótipo educacional para classificação do risco gestacional (Baixo, Médio ou Alto) a partir de 6 atributos de saúde. O objetivo é demonstrar o treinamento de um modelo e sua integração com uma aplicação web simples, não validar uma ferramenta clínica. O projeto tem três partes:
 
 1. **Notebook Google Colab**: análise exploratória, comparação de 4 algoritmos clássicos, otimização de hiperparâmetros e exportação do modelo.
 2. **Aplicação full stack**: API Flask + OpenAPI + SQLite que carrega o pipeline treinado, e um front-end HTML/CSS/JS para fazer triagens.
-3. **Testes automatizados com PyTest**: um *Quality Gate* que barra modelos abaixo dos requisitos mínimos, mais testes da API.
+3. **Testes automatizados com PyTest**: verificação dos requisitos de desempenho do protótipo e testes da API.
 
 ![Interface da aplicação](docs/img/interface.png)
 
@@ -106,7 +106,7 @@ O notebook não depende da aplicação full stack. Ele baixa o dataset pela URL 
 
 1. Contexto do problema e dicionário de variáveis.
 2. EDA: distribuição das classes, histogramas, boxplots e correlação. O notebook identifica o outlier **`HeartRate = 7` bpm** (2 registros, removidos) e **562 linhas duplicadas**.
-3. *Holdout* estratificado 80/20 **antes** de qualquer transformação, para evitar *data leakage*, e `StratifiedKFold` com 10 *folds*.
+3. *Holdout* estratificado 80/20 antes das transformações, com os scalers ajustados apenas no treino de cada *fold*, e `StratifiedKFold` com 10 *folds*. Isso evita vazamento pelo escalonamento, mas não elimina a sobreposição de perfis repetidos.
 4. **12 pipelines**: 4 algoritmos (**KNN, Árvore de Decisão/CART, Naive Bayes, SVM**) × 3 visões dos dados (original, `StandardScaler`, `MinMaxScaler`).
 5. `GridSearchCV` nos 4 algoritmos, com F1 ponderado como critério.
 6. Avaliação no conjunto de teste: acurácia, F1 ponderado/macro, **recall da classe Alto Risco**, `classification_report` e matriz de confusão.
@@ -122,7 +122,13 @@ O notebook não depende da aplicação full stack. Ele baixa o dataset pela URL 
 | F1-Score ponderado | 0,831 | ≥ 0,78 |
 | Recall — Alto Risco | 0,964 | ≥ 0,90 |
 
-> **Ponto de atenção:** o dataset tem muitos perfis repetidos. Sem duplicatas, a acurácia cai para cerca de 0,60 (Seção 9 do notebook). A decisão de manter o dataset completo, e o que isso significa, está explicada no notebook.
+### Limitações da avaliação
+
+O dataset tem muitos perfis repetidos, que podem aparecer tanto no treino quanto no teste. As linhas de teste não foram usadas no treinamento, mas seus atributos não são necessariamente inéditos. Por isso, as métricas acima podem ser otimistas para novos perfis.
+
+Na análise de sensibilidade com remoção de linhas duplicadas (Seção 9 do notebook), a acurácia foi de 0,604 e o recall de alto risco de 0,696. Esse experimento evidencia a limitação, mas não é uma validação independente nem um limite inferior garantido. Mantivemos a base com repetições para o exercício acadêmico e documentamos os dois resultados.
+
+Os thresholds do PyTest servem para detectar regressões no conjunto de referência do protótipo. Não são critérios de aprovação clínica. Antes de qualquer uso real, seria necessária uma avaliação com dados independentes, incluindo dados da população atendida.
 
 ---
 
@@ -148,11 +154,7 @@ cd mvp-FINAL-pucrio
 
 ## 5. Executando com Docker (recomendado)
 
-A imagem é compilada em três estágios (`Dockerfile`):
-
-1. **dependencias:** instala as bibliotecas fixadas em `api/requirements.txt` e o Gunicorn em um ambiente virtual.
-2. **testes:** roda **todo o PyTest** (Quality Gate do modelo + API) **durante o build**. Se algum teste falhar, por exemplo porque um `.pkl` novo ficou abaixo dos thresholds, **a imagem não é gerada**.
-3. **runtime:** imagem final sem os arquivos de teste, rodando com **usuário não-root**, servida pelo **Gunicorn** e com *healthcheck*. Os pacotes do sistema são atualizados no build, e as ferramentas de instalação (`pip`, `setuptools`, `wheel`) são removidas.
+O `Dockerfile` instala as dependências, executa o PyTest durante o build e prepara a aplicação com Gunicorn e usuário não-root. Se algum teste falhar, a imagem final não é gerada. Docker é uma alternativa à execução local, não uma dependência obrigatória do projeto.
 
 ### 5.1 Com Docker Compose
 
@@ -329,9 +331,9 @@ pytest -v test_modelos.py
 
 Os testes também funcionam a partir da raiz do repositório (`pytest -v api`), porque os caminhos são resolvidos com `Path(__file__).resolve().parent`. O `test_api.py` usa um banco SQLite temporário e não mexe no banco da aplicação.
 
-### `test_modelos.py`: Quality Gate do modelo
+### `test_modelos.py`: requisitos de desempenho do protótipo
 
-Carrega o pipeline salvo e o `test_dataset_maternal.csv`, que é o conjunto *holdout* nunca usado no treino. Se um modelo novo substituir o `.pkl` e não atingir os requisitos, o teste falha e a implantação deve ser barrada.
+Carrega o pipeline salvo e o `test_dataset_maternal.csv`, cujas linhas foram reservadas antes do treinamento. Há sobreposição de perfis entre treino e teste, conforme explicado na Seção 3. Se um modelo substituir o `.pkl` e ficar abaixo dos limites definidos, o teste falha; no build do Docker, isso impede a geração da imagem final.
 
 | Teste | O que garante |
 |---|---|
@@ -345,7 +347,7 @@ Carrega o pipeline salvo e o `test_dataset_maternal.csv`, que é o conjunto *hol
 | `test_predicao_confiante_sem_alertas` | Um perfil típico dentro da faixa não gera alertas |
 | `test_faixas_de_treinamento_conferem_com_dataset` | As faixas usadas nos alertas batem com o mínimo e o máximo do dataset |
 
-**Por que esses thresholds:** ficam cerca de 5 pontos percentuais abaixo do resultado real no teste (0,833 / 0,831 / 0,964). O recall de Alto Risco tem o limite mais rígido porque, na triagem materna, o falso negativo (gestante de alto risco classificada como baixo ou médio) é o erro mais perigoso.
+**Por que esses thresholds:** foram definidos com margem abaixo das métricas observadas no conjunto de referência (0,833 / 0,831 / 0,964), para detectar quedas de desempenho em substituições do modelo. O recall de Alto Risco tem o limite mais rígido pela preocupação com falsos negativos. São critérios de regressão do exercício acadêmico, não uma garantia de generalização ou segurança clínica.
 
 ### `test_api.py`: rotas, conversão e validação defensiva
 
@@ -426,17 +428,17 @@ A triagem de risco materno trata **dados pessoais sensíveis de saúde** (LGPD, 
 ### 9.3 Serialização do modelo (`pickle`)
 
 - **Risco:** `pickle.load()` pode **executar código arbitrário** se o `.pkl` for adulterado.
-- **Mitigação [Implementado no MVP]:** o hash **SHA-256** é gerado na exportação e conferido antes de desserializar (`model/pipeline.py`). Se não bater, a aplicação não sobe. O `test_modelos.py` repete essa checagem.
+- **Verificação de integridade [Implementado no MVP]:** o hash SHA-256 é gerado na exportação e, quando o arquivo de hash está presente, conferido antes de desserializar (`model/pipeline.py`). Se divergir, a carga é interrompida. O teste também exige a presença desse arquivo. O hash não autentica a origem do modelo: devem ser carregados apenas artefatos confiáveis, com o modelo e sua referência de hash protegidos contra alteração.
 - **Para produção:** trocar por formatos que não executam código, como **ONNX** (`skl2onnx` + `onnxruntime`) ou **`skops.io`**, guardados em um *Model Registry* com assinatura digital e acesso restrito.
 
 ### 9.4 API, transporte e ambiente
 
-- **HTTPS/TLS** obrigatório em produção, com terminação em proxy reverso. O MVP só escuta em `127.0.0.1` e roda com `debug=False`.
+- **Uso local:** a execução com `python app.py` escuta em `127.0.0.1` e usa `debug=False`. O Compose também publica a porta apenas no endereço local.
 - **CORS:** liberado em desenvolvimento local. Em produção, deve aceitar apenas o domínio oficial do front-end.
-- **Autenticação e autorização** (OAuth2/JWT com RBAC para profissionais de saúde) e ***rate limiting***, contra abuso e ataques de extração do modelo.
+- **Para uso real:** seriam necessários HTTPS/TLS, autenticação, autorização e limites de requisições. Esses controles não foram implementados neste protótipo.
 - **Container [Implementado no MVP]:**
   - A imagem roda com usuário não-root, não leva os arquivos de teste e só é gerada se o PyTest passar no build (Quality Gate no próprio pipeline de build).
-  - Os pacotes do Debian são atualizados no build, e `pip`, `setuptools` e `wheel` são removidos da imagem final. O scan do Docker Scout fica **sem vulnerabilidades críticas e sem vulnerabilidades altas corrigíveis**. A única alta restante, no `perl` da imagem base, ainda não tem correção publicada pelo Debian, e a aplicação não usa Perl.
+  - Os pacotes do sistema são atualizados no build, e as ferramentas de instalação são removidas da imagem final. Isso não dispensa a verificação periódica de vulnerabilidades das dependências e da imagem base.
   - Em execução: sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges`, porta publicada só em `127.0.0.1` e socket de controle do Gunicorn desativado.
 - **Dependências [Implementado no MVP]:** versões fixadas no `requirements.txt`. Em produção, somar verificação contínua com `pip-audit` ou Dependabot.
 
